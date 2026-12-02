@@ -1139,6 +1139,61 @@ reached the screen by what only the tree holds: the qualified name of the out-of
 definition and the `void (int)` beside it. The two shapes of answer are covered
 without a server by `testDocumentSymbolsOf` of `test-lsp-protocol`.
 
+### A path is completed whichever separator it is typed with (`FilePathUserInput`)
+
+`Ctrl-X Ctrl-F` asks a file name of `FilePathUserInput`, whose line edit gathers its own
+completions (`completingPaths`, no `QCompleter`: such a completer only ever looks at the
+rows of the invisible root of its model since Qt 6). The rules of that completion, each
+of them a case of `test-command-line`:
+
+- **Both spellings of the separator separate.** The text used to be split at the last
+  `QDir::separator()`, which is `'\'` under Windows only, so a path typed with `'/'` —
+  the spelling every path of the editor wears (`QFileInfo::absoluteFilePath` and
+  `QDir::absolutePath` answer `'/'` on every platform) — held no separator at all
+  there: the whole of it was read as a name of the current directory, which no name of
+  that directory starts with, and `Tab` answered nothing. That is the report this
+  section answers: the completion did nothing under Windows until a `\' was typed
+  somewhere of the path. `isPathSeparator` (anonymous namespace of `CommandLine.cxx`)
+  reads `'/'` on every host and `'\'` under Windows only, where it is the separator —
+  elsewhere a name may hold one, and the case of `we\ird.txt` says so.
+- **The completion keeps the spelling it was asked in**: the prefix up to the last
+  separator is kept, and the separator a unique directory is closed with
+  (`pathSeparatorOf`) is the one of that path, so `sub/de` answers `sub/deep/` and not
+  the same path with a single `\' stuck at its end. `EditorWidget::OpenFile` therefore
+  closes its own prompt with `'/'` too, the separator of the path it starts the prompt
+  with: a prompt of two spellings is a completion of two spellings.
+- **A name is matched with the case the file system answers it in** (the `file_name_case_sensitivity` of `CommandLine.cxx`: insensitive under Windows, where `SUB\be` reaches
+  `SUB\beta.txt`, sensitive elsewhere, where the case is a part of the name). On a
+  host which ignores the case, two names may then differ *within* what has been typed,
+  and `commonPart` is a character-by-character comparison: it answers `conflict/` to
+  `conflict/alp` when `ALPHA.TXT` and `alpha2.txt` stand there, and the entry would have
+  taken that as a completion, erasing four characters of what was typed.
+  `FilePathLineEdit::insertCompletion` refuses a completion shorter than its text for
+  that reason, and the list of the candidates displayed as a secondary task is what
+  tells the user why nothing was inserted.
+- `~` stands for the home directory, alone or followed by either spelling of the
+  separator; the test of it used to be the two characters `~/`.
+
+Three Windows facts of running these tests, all paid for:
+
+- the configure runs `tfel-config --includes` (`cmake/modules/tfel.cmake`), which answers
+  an empty string unless `TFELHOME` *and* the `bin` of that install stand in the
+  environment; the symptom is not "TFEL not found" but
+  `include_directories given empty-string as include directory`, reported from
+  `tests/CMakeLists.txt` and every package far away from the cause.
+- a test binary of the build tree loads `TFELEditor.dll` from `<build>\src\Release`, and
+  that directory is not the one the `ENVIRONMENT` of `add_tfel_editor_test` names: that
+  one is `<build>/src`, where the `.so` of a Unix build stands. Putting the install
+  prefix on `PATH` instead runs the test against the library of the last install, which
+  is not the library that was just built — and reads as a fix which does nothing.
+- a run which destroys one `EditorWidget` and builds the next crashes now and then in
+  `SecondaryTaskManager::removeBuffer`, reached by the `Buffer` destructor of the second
+  window once `~EditorWidget` has left the manager base sub-object behind (the warning of
+  `EditorWidget.hxx`, issue #118). It is intermittent — `test-editor-widget` takes it on
+  some runs and passes others — and it is why `test-command-line` holds one window for
+  the whole run instead of one per case.
+
+
 ### The minibuffer shows the start of a message (`MultiLineLineEdit::setText`)
 
 The message area `um` is a read-only `LineEdit`, i.e. a `QTextEdit` shim, and the

@@ -198,11 +198,14 @@ namespace tfel::gui {
   struct EditorWidget::OpenFile : public FilePathUserInput {
     OpenFile(EditorWidget& p, const QString& path)
         : FilePathUserInput(QObject::tr("open file :"), p) {
-      QString npath(path);
-      if (!npath.isEmpty()) {
-        if (!npath.endsWith(QDir::separator())) {
-          npath += QDir::separator();
-        }
+      auto npath = QString(path);
+      if ((!npath.isEmpty()) && (!npath.endsWith(QLatin1Char('/')))) {
+        // the prompt is closed by the separator Qt spells its own paths with,
+        // and not by the separator of the host: the path it starts with is one
+        // of the paths Qt answers, which all are spelled with '/', so closing
+        // it with '\' under Windows made the prompt a path of two spellings,
+        // and that single separator the one the completion went on with
+        npath += QLatin1Char('/');
       }
       this->input->setText(npath);
     }

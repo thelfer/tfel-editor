@@ -521,6 +521,13 @@ namespace tfel::gui {
      * \note the completions the input offers are the files and directories
      * whose name starts with the text typed, and a separator is appended to a
      * path which is an only directory
+     *
+     * \note both spellings of the separator are read, whichever the host is: a
+     * path typed as `C:/Users/me/doc` is completed under Windows exactly as
+     * `C:\Users\me\doc` is, and the spelling which is typed is the one the
+     * completions keep. A name is matched with the case sensitivity of the
+     * host file system, so an upper case name is completed under Windows
+     * whatever the case it is typed in.
      */
     FilePathUserInput(const QString &, EditorWidget &);
 
@@ -528,7 +535,8 @@ namespace tfel::gui {
     /*!
      * \brief line edit which completes its text with the content of the
      * directory it points to, without any completer, and expands a leading
-     * "~" as the home directory
+     * "~" as the home directory, whether it stands alone or is followed by
+     * either spelling of the separator
      */
     struct FilePathLineEdit;
 

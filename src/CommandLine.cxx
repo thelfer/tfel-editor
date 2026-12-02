@@ -20,6 +20,78 @@
 #include "TFEL/GUI/TextEdit.hxx"
 #include "TFEL/GUI/CommandLine.hxx"
 
+namespace {
+
+  /*!\brief true if the given character separates two directories of a path
+   * \param[in] c : character
+   *
+   * \note the separator of the host always separates, and so does '/': the
+   * Windows file system reads '/' exactly as it reads '\', and Qt spells every
+   * path it hands out with '/' (see \c QFileInfo::absoluteFilePath), so a path
+   * typed with '/' under Windows is one path of that file system among others.
+   * The character '\' is an ordinary character of a name on the other
+   * platforms, where it is deliberately not a separator.
+   */
+  constexpr bool isPathSeparator(const QChar c) {
+    return (c == QLatin1Char('/'))
+#ifdef Q_OS_WIN
+        || (c == QLatin1Char('\\'))
+#endif
+        ;
+  }  // end of isPathSeparator()
+
+  /*!\return the index of the last separator of the given path, -1 if this path
+   * holds none
+   * \param[in] t : path
+   */
+  int lastPathSeparatorIndexOf(const QString& t) {
+    for (auto i = static_cast<int>(t.size()) - 1; i >= 0; --i) {
+      if (isPathSeparator(t.at(i))) {
+        return i;
+      }
+    }
+    return -1;
+  }  // end of lastPathSeparatorIndexOf()
+
+  /*!\brief true if the given path ends with a separator, that is if it names a
+   * directory and not an entry of that directory
+   * \param[in] t : path
+   */
+  bool endsWithPathSeparator(const QString& t) {
+    return (!t.isEmpty()) && isPathSeparator(t.at(t.size() - 1));
+  }  // end of endsWithPathSeparator()
+
+  /*!\return the separator a completion of the given path shall be spelled
+   * with, which is the last separator that path holds, and the separator of
+   * the host when it holds none
+   * \param[in] t : path
+   *
+   * \note a path is completed in the style it is typed in: the person who
+   * completed `C:/src/de` under Windows gets `C:/src/deep/`, not the same path
+   * with a single `\` stuck at its end.
+   */
+  QChar pathSeparatorOf(const QString& t) {
+    const auto i = lastPathSeparatorIndexOf(t);
+    return (i == -1) ? QDir::separator() : t.at(i);
+  }  // end of pathSeparatorOf()
+
+  /*!\brief the case a file name is matched with when the completion looks for
+   * the completions of what was typed
+   *
+   * \note a Windows file system answers a name whatever the case it is asked
+   * in, so a completion which asked for the case would answer nothing to `doc`
+   * in a directory holding `Documents`, which reads as a completion which does
+   * not work. The case of a name is a part of the name on the other platforms
+   * and is asked for there.
+   */
+#ifdef Q_OS_WIN
+  constexpr auto file_name_case_sensitivity = Qt::CaseInsensitive;
+#else
+  constexpr auto file_name_case_sensitivity = Qt::CaseSensitive;
+#endif
+
+}  // end of anonymous namespace
+
 namespace tfel::gui {
 
   CommandLine::CustomLineEdit::CustomLineEdit(EditorWidget& q, CommandLine& p)
@@ -448,15 +520,24 @@ namespace tfel::gui {
 
    protected:
     void complete() override {
-      // '~' at the beginning of the text stands for the home directory
+      // '~' at the beginning of the text stands for the home directory,
+      // followed by whichever separator the rest of the path is spelled with,
+      // and alone for the home directory itself
       auto t = this->text();
-      if (t.startsWith("~/")) {
-        auto homePath = QDir::home().absolutePath();
-        if (!homePath.endsWith(QDir::separator())) {
-          homePath += QDir::separator();
+      if (t.startsWith(QLatin1Char('~'))) {
+        const auto homePath = QDir::home().absolutePath();
+        if (t.size() == 1) {
+          // nothing but the tilde: the completion starts in the home
+          // directory, which is spelled with the separator Qt spells its own
+          // paths with, as every separator of the completion is then that one
+          this->setText(homePath + QLatin1Char('/'));
+        } else if (isPathSeparator(t.at(1))) {
+          // the separator which follows the tilde is kept, whichever it is, as
+          // it is the one the completion of the home directory goes on with. A
+          // name which merely starts with a tilde (`~foo.txt` of the current
+          // directory) is left alone, as it always was
+          this->setText(homePath + t.mid(1));
         }
-        t.replace(0, 2, homePath);
-        this->setText(t);
       }
       CommandLine::CustomLineEdit::complete();
     }  // end of complete
@@ -467,11 +548,21 @@ namespace tfel::gui {
     }  // end of findCompletion
 
     void insertCompletion(const QString& c, const bool b) override {
+      if (c.size() < this->text().size()) {
+        // the completions differ in their case within what has been typed,
+        // which only happens where the file system does not care about the
+        // case: there is nothing left to insert, and what was typed is left
+        // untouched. The list of the completions is displayed all the same by
+        // \c complete, which is what tells the user why nothing happened.
+        return;
+      }
       // a separator is appended to a completion which is an unique directory,
       // as it can not be completed any further and the separator makes the
-      // next completion start within this directory
-      if ((b) && (QFileInfo(c).isDir()) && (!c.endsWith(QDir::separator()))) {
-        this->setText(c + QDir::separator());
+      // next completion start within this directory. It is the separator the
+      // completed path is spelled with, so that a path typed with '/' keeps
+      // that separator under Windows instead of ending with a single '\'.
+      if ((b) && (QFileInfo(c).isDir()) && (!endsWithPathSeparator(c))) {
+        this->setText(c + pathSeparatorOf(c));
         return;
       }
       this->setText(c);
@@ -480,8 +571,10 @@ namespace tfel::gui {
     QString extractBaseForCompletion(const QString& c) override {
       QFileInfo f(c);
       auto d = f.dir().absolutePath();
-      if (!d.endsWith(QDir::separator())) {
-        d += QDir::separator();
+      if (!endsWithPathSeparator(d)) {
+        // \c QFileInfo spells the paths it answers with '/', which is the
+        // separator this base is therefore completed with
+        d += QLatin1Char('/');
       }
       return d;
     }
@@ -503,14 +596,26 @@ namespace tfel::gui {
       ns.clear();
       const auto t = this->text();
       // the text is split between the directory in which the completion is
-      // performed and the beginning of the name to complete
-      const auto i = t.lastIndexOf(QDir::separator());
-      auto d = QString(".");
-      if (i == 0) {
-        d = QString("/");
-      } else if (i > 0) {
-        d = t.left(i);
-      }
+      // performed and the beginning of the name to complete.
+      //
+      // Both spellings of the separator are looked for, and not the separator
+      // of the host only: a path typed with '/' under Windows names a
+      // directory of that file system exactly as the same path written with
+      // '\' does, and it is even the spelling every path the editor answers
+      // with (see \c QFileInfo::absoluteFilePath). Reading only the host
+      // separator left the whole text to be read as a name of the current
+      // directory, which answers no completion at all: that is why the
+      // completion of `C:/Users/me/do` did nothing under Windows until a '\'
+      // was typed somewhere of that path.
+      const auto i = lastPathSeparatorIndexOf(t);
+      // the directory is the text up to and including that separator: a path
+      // which ends with a separator is the directory it names, and a path
+      // which starts with one is a path of the root directory (of the current
+      // drive under Windows). A drive letter which is not closed by a
+      // separator (`C:src`) is no directory to complete in: it holds no
+      // separator, so the completion is that of the current directory, which
+      // answers nothing such a name can complete.
+      const auto d = (i == -1) ? QString(".") : t.left(i + 1);
       const auto n = t.mid(i + 1);
       const auto dir = QDir(d);
       if (!dir.exists()) {
@@ -518,12 +623,13 @@ namespace tfel::gui {
       }
       // the text of the line edit is kept as a prefix, so that a relative
       // path is completed as a relative path and an absolute one as an
-      // absolute path
+      // absolute path, both keeping the separator they are typed with
       const auto p = (i == -1) ? QString() : t.left(i + 1);
+      const auto sep = pathSeparatorOf(t);
       const auto f = QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot;
       for (const auto& e : dir.entryInfoList(f, QDir::Name | QDir::DirsFirst)) {
         const auto& n2 = e.fileName();
-        if (!n2.startsWith(n)) {
+        if (!n2.startsWith(n, file_name_case_sensitivity)) {
           continue;
         }
         cs.append(p + n2);
@@ -531,7 +637,7 @@ namespace tfel::gui {
         // the completions buffer, where they shall be distinguished from the
         // files, and as it is what the line edit holds once such a completion
         // is inserted
-        ns.append(e.isDir() ? (n2 + QDir::separator()) : n2);
+        ns.append(e.isDir() ? (n2 + sep) : n2);
       }
       // the names of the completions are the ones displayed in the
       // completions buffer: they are truncated as the buffer would be flooded
