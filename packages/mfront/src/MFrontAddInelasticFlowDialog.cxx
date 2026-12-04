@@ -52,13 +52,13 @@ namespace tfel::gui {
   MFrontAddInelasticFlowDialog::MFrontAddInelasticFlowDialog(
       MFrontBehaviourWizard* const p)
       : QDialog(p),
-        inelastic_flows(new QComboBox),
-        stress_criteria(new QComboBox),
-        plastic_potentials(new QComboBox),
+        inelastic_flows(new QComboBox(this)),
+        stress_criteria(new QComboBox(this)),
+        plastic_potentials(new QComboBox(this)),
         isotropic_hardening_rules_selected(new QListView(this)),
-        isotropic_hardening_rules(new QComboBox),
+        isotropic_hardening_rules(new QComboBox(this)),
         kinematic_hardening_rules_selected(new QListView(this)),
-        kinematic_hardening_rules(new QComboBox) {
+        kinematic_hardening_rules(new QComboBox(this)) {
     this->setWindowTitle("Add a new inelastic flow");
     const auto o = [] {
       auto opts = MFrontBehaviourWizard::DSLGenerationOptions{};

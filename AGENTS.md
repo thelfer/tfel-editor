@@ -3552,6 +3552,77 @@ about the page.
 `LICOS_USER_FILES` is spelled with its underscore: no other name of the tree
 carries one, and a search of the sources finds it nowhere else.
 
+### A widget of a constructor which can return early needs its parent (issue #139)
+
+`MFrontAddInelasticFlowDialog` built its five `QComboBox` with `new QComboBox` and
+its two `QListView` with `new QListView(this)`. A widget with no parent is a
+**top-level widget of the application**, owned by nobody, and the five became
+children of the dialog only when the `QGridLayout` handed to `setLayout` adopted
+them — the last statement of a constructor which has an early `return`, the one
+which shows "Invalid domain specific language" when the wizard answers no
+behaviour description. On that path the five are neither shown nor owned: they
+outlive the dialog, and nothing which walks the dialog can see them. Handing
+`this` to the five changes nothing on the normal path, where the layout reparents
+what it is given anyway.
+
+The early return is reached **without any modal** by running the wizard from a
+directory nothing can be written to: `MFrontBehaviourPage::getBehaviourDSL` opens
+`QTemporaryFile tmp("mfront-file")`, a **relative** name, so the temporary file is
+made in the current working directory of the process and the very first statement
+of that function answers nothing. (That relative name is itself worth a look some
+day: the wizard writes into whatever directory the editor happens to stand in.)
+Inconsistent choices on the earlier pages answer the same nothing, which is the
+path the issue means; the two are the same branch here, and the probe's first case
+asserts the branch was really taken.
+
+Three measurements, on a pristine `master` build and on the fix
+(`/tmp/opencode/issue139/probe/leak139.cxx`, offscreen and on `DISPLAY=:99` with
+metacity — both levels agree, three named failures before, `ALL PASS` after):
+
+- `dialog.findChildren<QComboBox *>()` answers **0** before, **5** after: the
+  symptom the issue names, and no `valgrind` needed to see it;
+- `QApplication::topLevelWidgets()` gains five combo boxes which are **still alive
+  after the dialog is destroyed**. `QPointer` witnesses answer 5 of 5 alive before,
+  0 of 5 after. The witnesses are seeded from *either* place — the tree of the
+  dialog, or the top-level list it never entered — and the probe asserts there are
+  five of them, which is what keeps "the dialog takes them down with it" from
+  passing vacuously on the broken build, where the tree holds none to witness;
+- **`valgrind --leak-check=full` can not see this leak.** A widget the
+  application's own list names is *still reachable*, so it never reaches the
+  "definitely lost" headline, which answers 8 blocks before and after alike (all of
+  them objects of the wizard's pages, see below). What moves is the still-reachable
+  total, **63 301 bytes in 240 blocks** becoming **44 077 in 84**, and the **120**
+  loss records naming the dialog's constructor becoming **0**. That is what the
+  issue means by "the leak is invisible", and it is why the top-level list is the
+  instrument of this rule, not the leak checker.
+
+Nothing of the `MFront` package is exported, so no `tests/` executable can build
+the dialog: the probe compiles the sources of the wizard in and generates their moc
+by hand, the shape of the #138 probe (`/tmp/opencode/issue138/probe`), which this
+reuses — same `TFELEDITOR_SRC`/`TFELEDITOR_BUILD` arguments, same need for
+`MFrontInitializer::init()`, an `LD_LIBRARY_PATH` holding `<build>/src`, and
+`LC_ALL=C`.
+
+The rule is stated in `docs/web/coding-guidelines.md` under *Widgets*: a widget a
+constructor builds is built with the widget which shall own it as parent, whether or
+not a layout is going to adopt it, because an early return can skip the layout and
+cannot skip the parent. The same shape was looked for in the rest of the tree: the
+two other places which test a null behaviour description guard a **slot**, not a
+constructor (`MFrontBehaviourWizard::write`, and the same guard of
+`MFrontStandardElastoViscoPlasticityBrickPage`), and the eleven parentless combo
+boxes of `MFrontBehaviourPage` are every one of them reached by `addWidget`.
+
+What is **left alone**, as it needs its own issue: the 8 definitely-lost blocks the
+probe still reports on both builds name the objects of the wizard's *pages* built
+with no parent and never adopted — the three `new QDoubleValidator()` of
+`MFrontBehaviourPage`'s numerical parameters and the name validator of
+`MFrontMetaDataPage`. `QLineEdit::setValidator` does **not** take ownership in this
+Qt 6.2.4: `new QLineEdit` then `setValidator(new QDoubleValidator)` then
+`delete` of the line edit leaves 40 bytes definitely lost, one block, from that one
+statement (`/tmp/opencode/issue139/probe/validator.cxx`), which is 40 direct bytes,
+the size of the records the probe reports. A validator is a `QObject`, not a
+widget, so no top-level list betrays it — the fix there is a parent, not a layout.
+
 ## Architecture
 
 - `include/TFEL/GUI/` — public headers of the core library. `.hxx` are
