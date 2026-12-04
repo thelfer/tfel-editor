@@ -66,5 +66,52 @@ behaviour description it generates carries one `inelastic_flow:` entry per
 flow of the list, in their order, so removing a flow here is the way to take
 it out of a file which already holds one.
 
+## Taking a hardening rule back in the dialog which asks an inelastic flow
+
+The dialog which asks one inelastic flow — the `Add` button of the page
+above, and the `Modify` button on a flow of that list — offers, for each
+kind of hardening rule, a list of the rules chosen so far, a combo box of
+the names MFront registers, and an `Add` button. It offered no way back: a
+rule added by mistake stayed in the list until the whole dialog was
+rejected and opened again, which loses the flow, the criterion, the plastic
+potential and the rules of the other kind with it. Since that page reopens
+the same dialog for a modification, taking a rule back is an ordinary edit
+and not an escape hatch.
+
+Each list now stands under a label of its own — `Isotropic hardening
+rules`, `Kinematic hardening rules` — as the flow, the criterion and the
+potential each do, and has two buttons on the row below it:
+
+| Button | What it does |
+|--------|--------------|
+| `Add` | appends the name the combo box names to the list, and selects it |
+| `Remove` | takes the selected rule out of the list |
+
+`Remove` is disabled while its list selects no rule, which is the state of
+an empty list and of a list whose rules have all been clicked away. Adding a
+rule selects it, so the hand which presses `Remove` just after an `Add`
+takes that rule straight back; a removal selects the rule which takes the
+place of the one removed, and the last rule of the list when the removed one
+was the last, which keeps the button live until the list is empty. A combo
+box which names nothing adds nothing: the empty name would be a row the list
+shows as nothing and the file writes as `isotropic_hardening: ""`. The rules
+of a flow which is being modified are put in the lists whole and none of them
+is selected, so the first click on a rule is what gives its `Remove` button
+back.
+
+What the two lists hold is what the file carries: the options the page writes
+for the brick name one `isotropic_hardening` entry and one
+`kinematic_hardening` entry per rule of the list, in their order.
+
+The two lists are **not** editable in place, and a double click on a rule
+does nothing. The rows of the lists are editable rows, which the default
+triggers of such a view turn into a text editor opened over the rule: what is
+typed there is checked against nothing and reaches the file as the name of a
+hardening rule, so editing is turned off and the names the lists hold are
+exactly those the combo boxes offer. Double-clicking is left inert rather
+than bound to a removal because a removal in a dialog has no confirmation and
+no way back, and the press which begins a double click has already selected
+the row it would then delete.
+
 # Shortcuts
 
