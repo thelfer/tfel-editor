@@ -68,6 +68,48 @@ Two traps, both paid for:
   the user inputs of `CommandLine.cxx` — comes from the class itself, and
   applying the rule to them takes the `this` their bodies use.
 
+## Widgets
+
+### A widget built in a constructor is given its parent
+
+Every widget a constructor builds is built with the widget which shall own it as
+parent — in practice `this`, as the members of a dialog are built in the member
+initializer list:
+
+~~~~{.cxx}
+inelastic_flows(new QComboBox(this)),    // not: new QComboBox
+~~~~
+
+A widget with no parent is a **top-level widget** of the application, owned by
+nobody until something adopts it. `QLayout::addWidget` reparents what it is
+given, so a constructor whose only path runs to the end is safe either way —
+which is exactly why the habit is invisible: the missing `this` shows on the
+paths where the layout is never reached, and the most common such path is an
+early `return`. Handing the parent over changes nothing on the normal path: the
+widget is reparented once, to the same widget, one statement earlier than the
+layout would have done it.
+
+What the missing parent costs, measured on the dialog of issue #139, whose
+constructor returns early when the wizard answers no behaviour description (five
+`QComboBox` built with no parent, two `QListView` built with `this`):
+
+- `findChildren<QComboBox *>()` of the dialog answers an empty list on that
+  path: a parentless widget is not in the tree of the dialog, so nothing which
+  walks the dialog can see, disable, translate or polish the widget;
+- `QApplication::topLevelWidgets()` holds the five — and holds them **after the
+  dialog is destroyed**, since nothing owns them. That list is the way to count
+  what a constructor failed to take over;
+- `valgrind --leak-check=full` reports **nothing** about it: a widget the
+  application's own list names is *still reachable*, so it never reaches the
+  "definitely lost" headline. In that probe the still-reachable total is what
+  moves (240 blocks to 84), and the only records naming the dialog's constructor
+  are the "still reachable" ones — which is why the issue calls the leak
+  invisible.
+
+A test can not reach this: nothing of the `MFront` package is exported, so the
+dialog is built by a probe which compiles the sources of the wizard in
+(`/tmp/opencode/issue139/probe`), offscreen and on a live display.
+
 ## Unit testing
 
 ### The framework: `Qt Test`, not `TFEL/Tests`
