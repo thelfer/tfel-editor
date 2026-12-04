@@ -3557,13 +3557,13 @@ carries one, and a search of the sources finds it nowhere else.
 `MFrontAddInelasticFlowDialog` built its five `QComboBox` with `new QComboBox` and
 its two `QListView` with `new QListView(this)`. A widget with no parent is a
 **top-level widget of the application**, owned by nobody, and the five became
-children of the dialog only when the `QGridLayout` handed to `setLayout` adopted
-them — the last statement of a constructor which has an early `return`, the one
-which shows "Invalid domain specific language" when the wizard answers no
-behaviour description. On that path the five are neither shown nor owned: they
-outlive the dialog, and nothing which walks the dialog can see them. Handing
-`this` to the five changes nothing on the normal path, where the layout reparents
-what it is given anyway.
+children of the dialog only when the layout the constructor installs at its very end
+adopted them (`QLayout::addWidget` reparents what it is given) — the last statement
+of a constructor which has an early `return`, the one which shows "Invalid domain
+specific language" when the wizard answers no behaviour description. On that path
+the five are neither shown nor owned: they outlive the dialog, and nothing which
+walks the dialog can see them. Handing `this` to the five changes nothing on the
+normal path, where the layout reparents what it is given anyway.
 
 The early return is reached **without any modal** by running the wizard from a
 directory nothing can be written to: `MFrontBehaviourPage::getBehaviourDSL` opens
